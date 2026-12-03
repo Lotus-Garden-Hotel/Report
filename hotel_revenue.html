@@ -1447,23 +1447,48 @@ function toast(msg){
 }
 
 // ── PARSE EXCEL ──
-// Market segment row names & grouping
+// Market segment: nama kanonis + grouping by prefix (patch 2026-12-03)
+// Nama segmen di Excel tidak stabil antarbulan (mis. 'OTA -AGODA' vs 'OTA - AGODA',
+// 'OTA - HOTELBEDS' vs 'OTA - Hotelbeds', 'KLIK & BOOK' vs 'KLIK&BOOK').
+// canonSegName() menyamakan semua varian itu ke satu nama kanonis agar pivot
+// tidak terpecah jadi baris ganda. Segmen OTA baru (mis. OTA - Mr. Aladin,
+// OTA - DIDA TRAVEL) otomatis masuk grup 'ota' lewat aturan prefix.
+const SEG_ALIAS={
+  'OTA - AGODA':'OTA - AGODA',
+  'OTA - HOTELBEDS':'OTA - Hotelbeds',
+  'OTA - TIKET .COM':'OTA - Tiket .com',
+  'OTA - PEGI PEGI':'OTA - Pegi pegi',
+  'OTA - C TRIP':'OTA - C Trip',
+  'OTA - MR. ALADIN':'OTA - Mr. Aladin',
+  'OTA - DIDA TRAVEL':'OTA - DIDA TRAVEL',
+  'WHOLESALE - KLIK & BOOK':'WHOLESALE - KLIK & BOOK',
+  'LSM / NGO':'LSM/ NGO',
+  'LSM/ NGO':'LSM/ NGO',
+  'CLUB, ASOSIASI,PERKUMPUL':'Club, Asosiasi,Perkumpul',
+};
+function canonSegName(raw){
+  let n=String(raw||'').trim().replace(/\s+/g,' ');
+  n=n.replace(/\s*-\s*/g,' - ');   // 'OTA -AGODA' / 'OTA- AGODA' -> 'OTA - AGODA'
+  n=n.replace(/\s*&\s*/g,' & ');   // 'KLIK&BOOK' -> 'KLIK & BOOK'
+  const key=n.toUpperCase();
+  if(SEG_ALIAS[key])return SEG_ALIAS[key];
+  if(key.startsWith('CORP - '))return 'Corp - '+n.slice(7);
+  return n;
+}
+// Fallback exact-match untuk nama yang tidak tertangkap aturan prefix
 const SEG_GROUPS={
   'WEB':'direct','WIG':'direct','FIT / INDIVIDUAL':'direct',
-  'OTA - Traveloka':'ota','OTA - Tiket .com':'ota','OTA - Pegi pegi':'ota',
-  'OTA - Expedia':'ota','OTA - Booking.com':'ota','OTA - C Trip':'ota',
-  'OTA -AGODA':'ota','OTA - HOTELBEDS':'ota','Shopee':'ota',
-  'Hotel Voucher':'direct','WHOLESALE - KLIK & BOOK':'direct',
-  'TA - FIT':'direct','TA - GIT':'direct','WHOLESALE - MG':'direct',
-  'GOV - FIT':'direct','GOV - GIT':'direct','DPR/D - GIT':'direct','DPR/D - FIT':'direct',
+  'Hotel Voucher':'direct','Shopee':'ota','Tokopedia':'ota',
   'LSM/ NGO':'other','PARPOL':'other','Club, Asosiasi,Perkumpul':'other',
 };
-// Corp prefix
-const isCorp=n=>n&&n.startsWith('Corp -');
+const isCorp=n=>n&&n.toUpperCase().startsWith('CORP -');
 
 function segGroup(name){
-  if(isCorp(name))return'corp';
-  return SEG_GROUPS[name]||'other';
+  const n=canonSegName(name),u=n.toUpperCase();
+  if(u.startsWith('OTA -'))return'ota';
+  if(isCorp(n))return'corp';
+  if(u.startsWith('TA -')||u.startsWith('WHOLESALE')||u.startsWith('GOV -')||u.startsWith('DPR'))return'direct';
+  return SEG_GROUPS[n]||'other';
 }
 
 function parseExcel(buf){
@@ -1485,24 +1510,37 @@ function parseExcel(buf){
           oth=fr('OTHER REVENUE ')||fr('OTHER REVENUE'),tot=fr('TOTAL REVENUE');
 
     // ── Parse Market Segments ──
-    // Cari baris MARKET SEGMENT header (row[1]==='MARKET SEGMENT')
-    const segStart=rows.findIndex(r=>r&&r[1]==='MARKET SEGMENT');
+    // Cari baris MARKET SEGMENT header (kolom B = 'MARKET SEGMENT')
+    const segStart=rows.findIndex(r=>r&&String(r[1]||'').trim().toUpperCase()==='MARKET SEGMENT');
     const segments=[];
     if(segStart>=0){
-      // Mulai parse dari baris setelah header (skip header+subheader = 2 rows)
-      for(let i=segStart+2;i<rows.length;i++){
+      // Header hanya 1 baris; segmen pertama (WEB, No. 1) ada tepat sesudahnya.
+      // (Versi lama mulai dari segStart+2 sehingga WEB selalu terlewati.)
+      let emptyStreak=0;
+      for(let i=segStart+1;i<rows.length;i++){
         const r=rows[i];
-        if(!r||r[1]===null||r[1]===undefined||r[1]==='')break;
+        if(!r||r[1]===null||r[1]===undefined||String(r[1]).trim()===''){
+          emptyStreak++; if(emptyStreak>=3)break; continue; // tahan baris kosong di tengah
+        }
+        emptyStreak=0;
         if(typeof r[0]!=='number')continue; // hanya baris dengan NO angka
-        segments.push({
-          name:   String(r[1]||'').trim(),
-          today_rn:  n(r[2]),
-          today_rev: n(r[3]),
-          mtd_rn:    n(r[4]),
-          mtd_rev:   n(r[5]),
-          ytd_rn:    n(r[8]),  // col I = index 8
-          ytd_rev:   n(r[9]),  // col J = index 9
-        });
+        const cname=canonSegName(r[1]);
+        const ex=segments.find(s=>s.name===cname); // gabung duplikat kanonis dalam 1 sheet
+        if(ex){
+          ex.today_rn+=n(r[2]); ex.today_rev+=n(r[3]);
+          ex.mtd_rn+=n(r[4]);   ex.mtd_rev+=n(r[5]);
+          ex.ytd_rn+=n(r[8]);   ex.ytd_rev+=n(r[9]);
+        }else{
+          segments.push({
+            name:   cname,
+            today_rn:  n(r[2]),
+            today_rev: n(r[3]),
+            mtd_rn:    n(r[4]),
+            mtd_rev:   n(r[5]),
+            ytd_rn:    n(r[8]),  // col I = index 8 (tidak dipakai pivot; YTD Excel bisa rusak sesudah sisip baris)
+            ytd_rev:   n(r[9]),  // col J = index 9
+          });
+        }
       }
     }
 
