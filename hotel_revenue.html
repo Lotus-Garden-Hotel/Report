@@ -1036,7 +1036,7 @@ input, textarea { -webkit-user-select: text; user-select: text; }
 <div id="upload-gate">
   <div class="up-card">
     <div class="up-logo">◆ Lotus Garden Hotel</div>
-    <div class="up-sub">Hotel Revenue Report · 2026</div>
+    <div class="up-sub" id="up-year">Hotel Revenue Report · 2026</div>
     <div class="drop-zone" id="drop-zone" onclick="document.getElementById('file-input').click()">
       <span class="drop-icon">📂</span>
       <div class="drop-title">Upload File Excel</div>
@@ -1073,7 +1073,7 @@ input, textarea { -webkit-user-select: text; user-select: text; }
 
 <!-- TOPBAR -->
 <div class="topbar" id="topbar" style="display:none">
-  <div class="brand">◆ Hotel Revenue Report <span>Lotus Garden by WH · 2026</span></div>
+  <div class="brand">◆ Hotel Revenue Report <span id="brand-year">Lotus Garden by WH · 2026</span></div>
   <div class="topbar-r">
     <button class="btn-change-data" onclick="confirmChangeData()" title="Ganti file Excel / hapus cache">
       🔄 <span class="txt">Ganti Data</span>
@@ -1133,7 +1133,7 @@ input, textarea { -webkit-user-select: text; user-select: text; }
 <!-- PRESENTATION SLIDE SHELL — only visible in fullscreen -->
 <div id="slide-shell">
   <div class="slide-topbar">
-    <div class="slide-brand">◆ Lotus Garden Hotel · Revenue Report 2026</div>
+    <div class="slide-brand" id="slide-year">◆ Lotus Garden Hotel · Revenue Report 2026</div>
     <div class="slide-meta">
       <span class="slide-title-label" id="slide-title-label">—</span>
       <span class="slide-counter" id="slide-counter">1 / 8</span>
@@ -1169,6 +1169,13 @@ const MSHORT=['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agt','Sep','Okt','Nov',
 const VAT=1.21; // PPN — nilai Gross = Nett × 1.21
 
 let _data=null,_autoTimer=null,_srcType=null,_srcURL='',_lastFile=null,_charts={};
+let _year=new Date().getFullYear(); // tahun report (dinamis: dari sel header Excel, fallback nama file)
+let _yearDetected=false;
+function syncYearLabels(){
+  const b=document.getElementById('brand-year');if(b)b.textContent='Lotus Garden by WH · '+_year;
+  const u=document.getElementById('up-year');if(u)u.textContent='Hotel Revenue Report · '+_year;
+  const s=document.getElementById('slide-year');if(s)s.textContent='◆ Lotus Garden Hotel · Revenue Report '+_year;
+}
 // ── PTER Budget per bulan (dibaca dinamis dari sheet PTER saat upload) ──
 let _PTER_BUD={JAN:0,FEB:0,MAR:0,APR:0,MEI:0,JUN:0,JUL:0,AUG:0,SEP:0,OKT:0,NOV:0,DES:0};
 let _revMode='nett'; // 'nett' | 'gross'
@@ -1497,6 +1504,8 @@ function reupload(){
 }
 
 function showApp(name){
+  if(!_yearDetected){const m=String(name||'').match(/20\d{2}/);if(m)_year=+m[0];}
+  syncYearLabels();
   document.getElementById('upload-gate').classList.add('hide');
   document.getElementById('topbar').style.display='';
   const _fab=document.getElementById('fab-change');
@@ -1563,10 +1572,21 @@ function segGroup(name){
 function parseExcel(buf){
   const wb=XLSX.read(buf,{type:'array',cellDates:true});
   const res={};
+  let detYear=null;
   SHEETS.forEach((sn,si)=>{
     const ws=wb.Sheets[sn];
     if(!ws){res[sn]=emptyMonth(MNAMES[si]);return;}
     const rows=XLSX.utils.sheet_to_json(ws,{header:1,defval:null});
+    // Deteksi tahun report dari sel header sheet (mis. "-JANUARI-2026")
+    if(!detYear){
+      for(let ri=0;ri<Math.min(rows.length,10)&&!detYear;ri++){
+        const rr=rows[ri];if(!rr)continue;
+        for(let ci=0;ci<rr.length;ci++){
+          const mm=String(rr[ci]||'').match(/(20\d{2})/);
+          if(mm){detYear=+mm[1];break;}
+        }
+      }
+    }
     const fr=desc=>rows.find(r=>r&&r[1]===desc);
     const n=(v,d=0)=>{if(v===null||v===undefined||v==='')return d;const f=parseFloat(String(v).replace(/[^0-9.\-]/g,''));return isNaN(f)?d:f;};
     const daily=(rd,cnt=31)=>{const o=[];for(let d=0;d<cnt;d++)o.push(n(rd?rd[13+d*2]:0));return o;};
@@ -1657,6 +1677,7 @@ function parseExcel(buf){
     });
   }
 
+  if(detYear){_year=detYear;_yearDetected=true;}
   _data=res;
 }
 
@@ -1720,6 +1741,7 @@ function destroyCharts(){Object.values(_charts).forEach(c=>{try{c.destroy();}cat
 function render(){
   if(!_data)return;
   destroyCharts();
+  syncYearLabels();
   syncPeriodDropdowns();
   const view=document.getElementById('sel-view').value;
   const main=document.getElementById('main');
@@ -1740,7 +1762,7 @@ function render(){
     const per=periodInfo();
     const dKey=per.list.includes(LAT)?LAT:per.list[per.list.length-1];
     const wrap=document.createElement('div');
-    wrap.innerHTML=`<div class="sec-hdr" style="margin-top:0"><div class="sec-title">◆ Daily Detail</div><div class="sec-sub">Periode ${per.label} 2026</div></div>`;
+    wrap.innerHTML=`<div class="sec-hdr" style="margin-top:0"><div class="sec-title">◆ Daily Detail</div><div class="sec-sub">Periode ${per.label} ${_year}</div></div>`;
     wrap.appendChild(monthTabs(dKey,'daily'));
     const content=document.createElement('div');
     content.id='tab-content';
@@ -1775,7 +1797,7 @@ function occHero(D){
   const div=document.createElement('div');div.className='fade';
   div.innerHTML=`
     <div class="sec-hdr"><div class="sec-title">◆ Occupancy Overview</div>
-      <div class="sec-sub">${D.month} 2026 · s/d Hari ke-${ad}</div></div>
+      <div class="sec-sub">${D.month} ${_year} · s/d Hari ke-${ad}</div></div>
     <div class="occ-hero">
       <div class="occ-item">
         <div class="occ-lbl">last Night Occupancy</div>
@@ -2006,7 +2028,7 @@ function monthlyChart(){
   const per=periodInfo();
   div.innerHTML=`
     <div class="sec-hdr" style="margin-top:18px;"><div class="sec-title">◆ Monthly Performance</div>
-      <div class="sec-sub">Revenue Actual vs Budget · Occupancy 2026 · Periode ${per.label}</div></div>
+      <div class="sec-sub">Revenue Actual vs Budget · Occupancy ${_year} · Periode ${per.label}</div></div>
     <div class="chart-row">
       <div class="chart-card">
         <div class="chart-title">Revenue Bulanan (juta Rp)
@@ -2086,7 +2108,7 @@ function revBreakdown(D){
   const div=document.createElement('div');div.className='fade';
   div.innerHTML=`
     <div class="sec-hdr" style="margin-top:18px;"><div class="sec-title">◆ Revenue Breakdown MTD</div>
-      <div class="sec-sub">${D.month} 2026 · Kontribusi per Segment</div></div>
+      <div class="sec-sub">${D.month} ${_year} · Kontribusi per Segment</div></div>
     <div class="chart-row">
       <div class="chart-card"><div class="chart-title">Revenue per Segment</div>
         <div class="prog-list">${rows}</div></div>
@@ -2123,7 +2145,7 @@ function dailySection(D){
   const div=document.createElement('div');div.className='fade';
   div.innerHTML=`
     <div class="sec-hdr" style="margin-top:18px;"><div class="sec-title">◆ Daily Occupancy Heatmap</div>
-      <div class="sec-sub">${D.month} 2026</div></div>
+      <div class="sec-sub">${D.month} ${_year}</div></div>
     <div class="chart-card full">
       <div class="chart-title">Occupancy & Room Revenue per Hari
         <div class="chart-legend">
@@ -2239,7 +2261,7 @@ function monthlyFull(){
   const tB=per.list.reduce((s,k)=>s+getRev(_data[k].mtd.total_bud),0);
   const tS=per.list.reduce((s,k)=>s+_data[k].mtd.sold_act,0);
   div.innerHTML=`
-    <div class="sec-hdr"><div class="sec-title">◆ Monthly Revenue 2026</div>
+    <div class="sec-hdr"><div class="sec-title">◆ Monthly Revenue ${_year}</div>
       <div class="sec-sub">Mode: ${lbl} · Periode ${per.label}</div></div>
     <div class="tbl-wrap">
       <table class="rev-tbl">
@@ -2316,7 +2338,7 @@ function ytdFull(){
   const cumData=cumSheets.map(s=>{cum+=getRev(_data[s].mtd.total_act);return cum/1e9;});
   div.innerHTML=`
     <div class="sec-hdr"><div class="sec-title">◆ ${full?'Year-to-Date Revenue':`Revenue Periode ${per.label}`}</div>
-      <div class="sec-sub">${full?`s/d ${_data[LAT].month} 2026`:`Periode ${per.label} 2026`}</div></div>
+      <div class="sec-sub">${full?`s/d ${_data[LAT].month} ${_year}`:`Periode ${per.label} ${_year}`}</div></div>
     <div class="kpi-grid" style="margin-bottom:16px;">
       <div class="kpi-card gold"><div class="kpi-lbl">${pfx} Total Revenue</div>
         <div class="kpi-val sm">${fmtRp(tot)}</div><div class="kpi-sub">${fmtFull(tot)}</div></div>
@@ -2428,7 +2450,7 @@ function dailyRekap(){
   div.innerHTML=`
     <div class="sec-hdr">
       <div class="sec-title">◆ Rekapitulasi Harian</div>
-      <div class="sec-sub">${D.month} 2026 · ${lbl}</div>
+      <div class="sec-sub">${D.month} ${_year} · ${lbl}</div>
     </div>
 
     <!-- HEADER HERO -->
@@ -2439,7 +2461,7 @@ function dailyRekap(){
       </div>
       <div class="rekap-periode">
         <div class="rekap-periode-val">Hari ke-${rekap.periodeDay}</div>
-        <div class="rekap-periode-lbl">${D.month} 2026</div>
+        <div class="rekap-periode-lbl">${D.month} ${_year}</div>
       </div>
     </div>
 
@@ -3071,7 +3093,7 @@ function _estUpdateDaysInfo(){
   if(!D){el.textContent='';return;}
   const elapsed=_daysElapsed(D);
   const mi=SHEETS.indexOf(_estMonth);
-  const total=_daysInMonth(2026,mi+1);
+  const total=_daysInMonth(_year,mi+1);
   const remain=total-elapsed;
   el.textContent=`Hari berjalan: ${elapsed} | Sisa: ${remain} hari | Total: ${total} hari`;
 }
@@ -3187,7 +3209,7 @@ function _estCompute(){
 
   const D=_data[_estMonth];
   const mi=SHEETS.indexOf(_estMonth);
-  const totalDays=_daysInMonth(2026,mi+1);
+  const totalDays=_daysInMonth(_year,mi+1);
   const elapsed=_daysElapsed(D);
   const remain=Math.max(totalDays-elapsed,0);
   const lbl=getRevLabel();
@@ -3569,7 +3591,7 @@ function _estCompute(){
     <!-- ESTIMATION TABLE -->
     <div class="sec-hdr" style="margin-top:20px;">
       <div class="sec-title">◆ Detail Estimasi Per Revenue Line</div>
-      <div class="sec-sub">${MNAMES[mi]} 2026 · ${elapsed} hari actual + ${remain} hari estimasi · Actual: ${lbl} · TXT: ${_estFctMode==='gross'?'Gross':'Nett'} · Metode: ${_estMethod==='blend'?'Budget Blend':_estMethod==='avrday'?'AVR/Day':'Weighted Avg'}</div>
+      <div class="sec-sub">${MNAMES[mi]} ${_year} · ${elapsed} hari actual + ${remain} hari estimasi · Actual: ${lbl} · TXT: ${_estFctMode==='gross'?'Gross':'Nett'} · Metode: ${_estMethod==='blend'?'Budget Blend':_estMethod==='avrday'?'AVR/Day':'Weighted Avg'}</div>
     </div>
     <!-- Method explanation -->
     <div class="est-method-info">
@@ -3771,7 +3793,7 @@ function buildPajak(){
   div.innerHTML=`
     <div class="sec-hdr">
       <div class="sec-title">◆ Laporan Pajak &amp; Service</div>
-      <div class="sec-sub">${MNAMES[mi]} 2026 · Actual MTD · ${elapsed} hari</div>
+      <div class="sec-sub">${MNAMES[mi]} ${_year} · Actual MTD · ${elapsed} hari</div>
     </div>
 
     <!-- Formula info -->
@@ -3835,7 +3857,7 @@ function buildPajak(){
       &nbsp;&nbsp;|&nbsp;&nbsp;
       Kontribusi Pajak+Service terhadap Gross: <strong style="color:var(--text)">${(totTax/totGross*100).toFixed(1)}%</strong>
       &nbsp;&nbsp;|&nbsp;&nbsp;
-      Bulan: <strong style="color:var(--teal)">${MNAMES[mi]} 2026</strong> · Hari ke-${elapsed}
+      Bulan: <strong style="color:var(--teal)">${MNAMES[mi]} ${_year}</strong> · Hari ke-${elapsed}
     </div>
 
     <!-- DETAIL TABLE -->
@@ -4098,6 +4120,7 @@ async function idbClearCache(){
 
 // ── INIT ──
 applyTheme();
+syncYearLabels();
 try{const u=localStorage.getItem('hotel_rev_url');if(u)document.getElementById('url-inp').value=u;}catch(_){}
 document.getElementById('url-inp').addEventListener('change',function(){
   try{localStorage.setItem('hotel_rev_url',this.value);}catch(_){}
