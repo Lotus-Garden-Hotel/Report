@@ -481,6 +481,9 @@ table.seg-tbl{width:100%;border-collapse:collapse;font-size:11px;min-width:900px
 .seg-sort-btn{padding:5px 12px;border-radius:8px;font-size:10px;font-weight:700;cursor:pointer;
   border:1px solid var(--border);background:var(--surface);color:var(--muted);transition:all .15s;}
 .seg-sort-btn.active{border-color:rgba(201,168,76,.4);color:var(--gold);background:rgba(201,168,76,.1);}
+.seg-month-sel{padding:5px 8px;border-radius:8px;font-size:11px;font-weight:700;cursor:pointer;
+  border:1px solid var(--border);background:var(--surface);color:var(--text);outline:none;}
+.seg-month-sel:focus{border-color:rgba(201,168,76,.45);}
 .seg-group-badge{display:inline-block;padding:2px 7px;border-radius:4px;font-size:8px;font-weight:800;
   letter-spacing:.06em;text-transform:uppercase;margin-right:5px;opacity:.8;}
 .seg-group-badge.ota{background:rgba(96,165,250,.15);color:#60a5fa;}
@@ -2375,15 +2378,27 @@ function dailyRekap(){
 // ── MARKET SEGMENT PIVOT ──
 let _segSortBy='total'; // 'total' | 'name' | 'group'
 let _segFilter='all';   // 'all' | 'ota' | 'direct' | 'corp' | 'other'
+let _segFrom=null;      // filter From Month (key SHEETS, null = bulan data pertama)
+let _segTo=null;        // filter To Month (key SHEETS, null = bulan data terakhir)
 
 function segmentPivot(){
   const div=document.createElement('div');div.className='fade';
 
   // Kumpulkan semua nama segmen unik dari semua bulan yang ada data
   const activeSheets=SHEETS.filter(s=>_data[s].mtd.total_act>0||(_data[s].segments&&_data[s].segments.length>0));
+
+  // ── Filter From Month to Month ──
+  const dataSheets=SHEETS.filter(s=>_data[s].segments&&_data[s].segments.length>0);
+  const fromKey=(_segFrom&&dataSheets.includes(_segFrom))?_segFrom:dataSheets[0];
+  const toKey=(_segTo&&dataSheets.includes(_segTo))?_segTo:dataSheets[dataSheets.length-1];
+  const fromIdx=SHEETS.indexOf(fromKey),toIdx=SHEETS.indexOf(toKey);
+  const rangeSheets=dataSheets.filter(s=>{const i=SHEETS.indexOf(s);return i>=fromIdx&&i<=toIdx;});
+  const isFullRange=rangeSheets.length===dataSheets.length;
+  const rangeLabel=isFullRange?'TOTAL YTD':`TOTAL ${MSHORT[fromIdx]}–${MSHORT[toIdx]}`;
+
   const allSegs=new Map(); // name -> {group, months:{JAN:{rn,rev},...}, total_rev, total_rn}
 
-  SHEETS.forEach(s=>{
+  rangeSheets.forEach(s=>{
     const segs=_data[s].segments||[];
     segs.forEach(seg=>{
       if(!allSegs.has(seg.name)){
@@ -2415,8 +2430,8 @@ function segmentPivot(){
   });
   const totalMaxRev=Math.max(...segArr.map(([,v])=>v.total_rev),1);
 
-  // Bulan yang punya data (header columns)
-  const colSheets=SHEETS.filter(s=>_data[s].segments&&_data[s].segments.length>0);
+  // Kolom bulan = bulan dalam rentang From–To yang punya data
+  const colSheets=rangeSheets;
 
   // Build header
   const mHeaders=colSheets.map((s,i)=>`<th class="month-hdr">${MSHORT[SHEETS.indexOf(s)]}</th>`).join('');
@@ -2478,13 +2493,19 @@ function segmentPivot(){
   </tr>`;
 
   const lbl=getRevLabel();
+  const monthOpts=sel=>dataSheets.map(s=>`<option value="${s}"${s===sel?' selected':''}>${MNAMES[SHEETS.indexOf(s)]}</option>`).join('');
   div.innerHTML=`
     <div class="sec-hdr">
       <div class="sec-title">◆ Market Segment Monthly</div>
-      <div class="sec-sub">Cross-tab · Room Nights & Revenue per Bulan · ${lbl} · ${segArr.length} segmen</div>
+      <div class="sec-sub">Cross-tab · Room Nights & Revenue per Bulan · ${lbl} · ${segArr.length} segmen · Periode ${MNAMES[fromIdx]}–${MNAMES[toIdx]}</div>
     </div>
     <div class="seg-filter-row">
-      <span>Filter:</span>
+      <span>Periode:</span>
+      <select class="seg-month-sel" onchange="setSegFrom(this.value)">${monthOpts(fromKey)}</select>
+      <span>–</span>
+      <select class="seg-month-sel" onchange="setSegTo(this.value)">${monthOpts(toKey)}</select>
+      <div class="seg-sort-btn ${isFullRange?'active':''}" onclick="resetSegRange()">Semua Bulan</div>
+      <span style="margin-left:8px;">Filter:</span>
       ${['all','ota','direct','corp','other'].map(g=>`
         <div class="seg-sort-btn ${_segFilter===g?'active':''}" onclick="setSegFilter('${g}')">
           ${{all:'Semua',ota:'OTA',direct:'Direct/Wholesale',corp:'Corporate',other:'Other'}[g]}
@@ -2498,7 +2519,7 @@ function segmentPivot(){
         <thead><tr>
           <th class="seg-name">Segmen</th>
           ${mHeaders}
-          <th class="month-hdr" style="border-left:1px solid rgba(201,168,76,.2);color:var(--gold)">TOTAL YTD</th>
+          <th class="month-hdr" style="border-left:1px solid rgba(201,168,76,.2);color:var(--gold)">${rangeLabel}</th>
         </tr></thead>
         <tbody>${rows}</tbody>
         <tfoot>${totalRow}</tfoot>
@@ -2509,6 +2530,9 @@ function segmentPivot(){
 
 function setSegFilter(f){_segFilter=f;render();}
 function setSegSort(s){_segSortBy=s;render();}
+function setSegFrom(v){_segFrom=v;if(_segTo&&SHEETS.indexOf(v)>SHEETS.indexOf(_segTo))_segTo=v;render();}
+function setSegTo(v){_segTo=v;if(_segFrom&&SHEETS.indexOf(v)<SHEETS.indexOf(_segFrom))_segFrom=v;render();}
+function resetSegRange(){_segFrom=null;_segTo=null;render();}
 
 // ══════════════════════════════════════════════════════════════════
 // PRESENTATION SLIDE ENGINE — LAZY RENDER (FIX: chart tidak muncul)
