@@ -335,6 +335,30 @@ body::before{content:'';position:fixed;inset:0;z-index:0;pointer-events:none;opa
 .hero-delta{font-size:12px;font-weight:700;display:inline-flex;align-items:center;gap:5px;
   padding:3px 10px;border-radius:20px;}
 .hero-delta.up{color:#00cc77;background:rgba(16,185,129,.12);border:1px solid rgba(16,185,129,.2);}
+
+/* ── KPI CARDS (YTD / Periode) ── */
+.kpi-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;}
+@media(max-width:1100px){.kpi-grid{grid-template-columns:1fr 1fr;}}
+@media(max-width:600px){.kpi-grid{grid-template-columns:1fr;}}
+.kpi-card{
+  background:var(--card);border:1px solid var(--border);border-radius:16px;
+  padding:18px 20px;position:relative;overflow:hidden;
+}
+.kpi-card::before{content:'';position:absolute;top:0;left:0;right:0;height:3px;background:var(--gold);}
+.kpi-card.gold::before{background:linear-gradient(90deg,var(--gold),var(--gold2));}
+.kpi-card.green::before{background:linear-gradient(90deg,var(--green),#6ee7b7);}
+.kpi-card.amber::before{background:linear-gradient(90deg,var(--amber),#fcd34d);}
+.kpi-card.blue::before{background:linear-gradient(90deg,var(--blue),#93c5fd);}
+.kpi-card.teal::before{background:linear-gradient(90deg,var(--teal),#5eead4);}
+.kpi-lbl{font-size:10px;color:var(--dim);letter-spacing:.14em;text-transform:uppercase;font-weight:700;margin-bottom:8px;}
+.kpi-val{font-size:30px;font-weight:800;line-height:1.1;font-family:'DM Mono',monospace;letter-spacing:-.02em;color:var(--text);}
+.kpi-val.sm{font-size:22px;}
+.kpi-card.gold .kpi-val{color:var(--gold);}
+.kpi-card.green .kpi-val{color:var(--green);}
+.kpi-card.amber .kpi-val{color:var(--amber);}
+.kpi-card.blue .kpi-val{color:var(--blue);}
+.kpi-card.teal .kpi-val{color:var(--teal);}
+.kpi-sub{font-size:12px;color:var(--muted);margin-top:6px;font-weight:500;}
 .hero-delta.down{color:#ff5555;background:rgba(239,68,68,.1);border:1px solid rgba(239,68,68,.18);}
 .hero-achieve-bar{margin-top:14px;}
 .hero-bar-track{height:5px;background:rgba(255,255,255,.07);border-radius:3px;overflow:hidden;}
