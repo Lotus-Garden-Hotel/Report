@@ -1065,6 +1065,23 @@ input, textarea { -webkit-user-select: text; user-select: text; }
       <option value="SEP">September</option><option value="OKT">Oktober</option>
       <option value="NOV">November</option><option value="DES">Desember</option>
     </select>
+    <select class="sel" id="sel-from" onchange="setPeriodFrom(this.value)" title="From Month">
+      <option value="JAN">Januari</option><option value="FEB">Februari</option>
+      <option value="MAR">Maret</option><option value="APR">April</option>
+      <option value="MEI">Mei</option><option value="JUN">Juni</option>
+      <option value="JUL">Juli</option><option value="AUG">Agustus</option>
+      <option value="SEP">September</option><option value="OKT">Oktober</option>
+      <option value="NOV">November</option><option value="DES">Desember</option>
+    </select>
+    <span style="color:var(--muted);font-size:11px;font-weight:700;">–</span>
+    <select class="sel" id="sel-to" onchange="setPeriodTo(this.value)" title="To Month">
+      <option value="JAN">Januari</option><option value="FEB">Februari</option>
+      <option value="MAR">Maret</option><option value="APR">April</option>
+      <option value="MEI">Mei</option><option value="JUN">Juni</option>
+      <option value="JUL">Juli</option><option value="AUG">Agustus</option>
+      <option value="SEP">September</option><option value="OKT">Oktober</option>
+      <option value="NOV">November</option><option value="DES">Desember</option>
+    </select>
     <select class="sel" id="sel-view" onchange="render()">
       <option value="overview">Overview</option>
       <option value="daily">Daily Detail</option>
@@ -1130,6 +1147,29 @@ let _data=null,_autoTimer=null,_srcType=null,_srcURL='',_lastFile=null,_charts={
 let _PTER_BUD={JAN:0,FEB:0,MAR:0,APR:0,MEI:0,JUN:0,JUL:0,AUG:0,SEP:0,OKT:0,NOV:0,DES:0};
 let _revMode='nett'; // 'nett' | 'gross'
 let _selMonth='AUTO'; // 'ALL' | 'JAN' | ... | 'AUTO' (latest)
+
+// ── Filter global From Month to Month (semua view) ──
+let _perFrom=null; // key SHEETS, null = bulan data pertama
+let _perTo=null;   // key SHEETS, null = bulan data terakhir
+function periodInfo(){
+  const act=SHEETS.filter(s=>_data&&_data[s]&&(_data[s].mtd.total_act>0||(_data[s].segments&&_data[s].segments.length>0)));
+  const fromKey=(_perFrom&&act.includes(_perFrom))?_perFrom:act[0];
+  const toKey=(_perTo&&act.includes(_perTo))?_perTo:act[act.length-1];
+  const fi=SHEETS.indexOf(fromKey),ti=SHEETS.indexOf(toKey);
+  const list=act.filter(s=>{const i=SHEETS.indexOf(s);return i>=fi&&i<=ti;});
+  return {act,list,fromKey,toKey,fi,ti,isFull:list.length===act.length,
+    label:`${MNAMES[fi]}–${MNAMES[ti]}`,short:`${MSHORT[fi]}–${MSHORT[ti]}`};
+}
+function setPeriodFrom(v){_perFrom=v;if(_perTo&&SHEETS.indexOf(v)>SHEETS.indexOf(_perTo))_perTo=v;render();}
+function setPeriodTo(v){_perTo=v;if(_perFrom&&SHEETS.indexOf(v)<SHEETS.indexOf(_perFrom))_perFrom=v;render();}
+function resetPeriod(){_perFrom=null;_perTo=null;render();}
+function syncPeriodDropdowns(){
+  if(!_data)return;
+  const p=periodInfo();
+  const f=document.getElementById('sel-from'),t=document.getElementById('sel-to');
+  if(f&&p.fromKey)f.value=p.fromKey;
+  if(t&&p.toKey)t.value=p.toKey;
+}
 
 function setRevMode(m){
   _revMode=m;
@@ -1654,6 +1694,7 @@ function destroyCharts(){Object.values(_charts).forEach(c=>{try{c.destroy();}cat
 function render(){
   if(!_data)return;
   destroyCharts();
+  syncPeriodDropdowns();
   const view=document.getElementById('sel-view').value;
   const main=document.getElementById('main');
   main.innerHTML='';
@@ -1670,12 +1711,14 @@ function render(){
     main.appendChild(revBreakdown(D));
     main.appendChild(dailySection(D));
   }else if(view==='daily'){
+    const per=periodInfo();
+    const dKey=per.list.includes(LAT)?LAT:per.list[per.list.length-1];
     const wrap=document.createElement('div');
-    wrap.innerHTML='<div class="sec-hdr" style="margin-top:0"><div class="sec-title">◆ Daily Detail</div></div>';
-    wrap.appendChild(monthTabs(LAT,'daily'));
+    wrap.innerHTML=`<div class="sec-hdr" style="margin-top:0"><div class="sec-title">◆ Daily Detail</div><div class="sec-sub">Periode ${per.label} 2026</div></div>`;
+    wrap.appendChild(monthTabs(dKey,'daily'));
     const content=document.createElement('div');
     content.id='tab-content';
-    content.appendChild(dailyFull(D,LAT));
+    content.appendChild(dailyFull(_data[dKey],dKey));
     wrap.appendChild(content);
     main.appendChild(wrap);
   }else if(view==='monthly'){
@@ -1934,9 +1977,10 @@ function kpiCards(D){
 // ── MONTHLY CHART ──
 function monthlyChart(){
   const div=document.createElement('div');div.className='fade';
+  const per=periodInfo();
   div.innerHTML=`
     <div class="sec-hdr" style="margin-top:18px;"><div class="sec-title">◆ Monthly Performance</div>
-      <div class="sec-sub">Revenue Actual vs Budget · Occupancy 2026</div></div>
+      <div class="sec-sub">Revenue Actual vs Budget · Occupancy 2026 · Periode ${per.label}</div></div>
     <div class="chart-row">
       <div class="chart-card">
         <div class="chart-title">Revenue Bulanan (juta Rp)
@@ -1971,20 +2015,22 @@ function monthlyChart(){
           titleFont:{size:13,weight:'700'},bodyFont:{size:12},padding:10}},
       scales:{x:{grid:{color:gridColor},ticks:{color:tickColor,font:{size:11,weight:'600'}}},
               y:{grid:{color:gridColor},ticks:{color:tickColor,font:{size:11}}}}};
+    const pSheets=periodInfo().list;
+    const pLabels=pSheets.map(s=>MSHORT[SHEETS.indexOf(s)]);
     const c1=document.getElementById('ch-monthly');
-    if(c1)_charts['ch-monthly']=new Chart(c1,{type:'bar',data:{labels:MSHORT,datasets:[
-      {label:'Actual',data:SHEETS.map(s=>getRev(_data[s].mtd.total_act)/1e6),backgroundColor:'rgba(201,168,76,.75)',borderRadius:5,
+    if(c1)_charts['ch-monthly']=new Chart(c1,{type:'bar',data:{labels:pLabels,datasets:[
+      {label:'Actual',data:pSheets.map(s=>getRev(_data[s].mtd.total_act)/1e6),backgroundColor:'rgba(201,168,76,.75)',borderRadius:5,
         datalabels:{anchor:'end',align:'top',color:isLight?'#a07830':'#c9a84c',font:{size:10,weight:'700'},
           formatter:v=>v>0?Math.round(v):''}},
-      {label:'Budget',data:SHEETS.map(s=>getRev(_data[s].mtd.total_bud)/1e6),backgroundColor:isLight?'rgba(0,0,0,.07)':'rgba(255,255,255,.06)',borderColor:isLight?'rgba(0,0,0,.15)':'rgba(255,255,255,.12)',borderWidth:1,borderRadius:5,
+      {label:'Budget',data:pSheets.map(s=>getRev(_data[s].mtd.total_bud)/1e6),backgroundColor:isLight?'rgba(0,0,0,.07)':'rgba(255,255,255,.06)',borderColor:isLight?'rgba(0,0,0,.15)':'rgba(255,255,255,.12)',borderWidth:1,borderRadius:5,
         datalabels:{display:false}}
     ]},options:topt});
     const c2=document.getElementById('ch-occ');
-    if(c2)_charts['ch-occ']=new Chart(c2,{type:'bar',data:{labels:MSHORT,datasets:[
-      {label:'Actual',data:SHEETS.map(s=>Math.round(_data[s].mtd.occ_act*100)),backgroundColor:'rgba(20,184,166,.75)',borderRadius:5,
+    if(c2)_charts['ch-occ']=new Chart(c2,{type:'bar',data:{labels:pLabels,datasets:[
+      {label:'Actual',data:pSheets.map(s=>Math.round(_data[s].mtd.occ_act*100)),backgroundColor:'rgba(20,184,166,.75)',borderRadius:5,
         datalabels:{anchor:'end',align:'top',color:isLight?'#0d9488':'#14b8a6',font:{size:10,weight:'700'},
           formatter:v=>v>0?v+'%':''}},
-      {label:'Budget',data:SHEETS.map(s=>Math.round(_data[s].mtd.occ_bud*100)),backgroundColor:isLight?'rgba(0,0,0,.06)':'rgba(255,255,255,.06)',borderColor:'rgba(20,184,166,.25)',borderWidth:1,borderRadius:5,
+      {label:'Budget',data:pSheets.map(s=>Math.round(_data[s].mtd.occ_bud*100)),backgroundColor:isLight?'rgba(0,0,0,.06)':'rgba(255,255,255,.06)',borderColor:'rgba(20,184,166,.25)',borderWidth:1,borderRadius:5,
         datalabels:{display:false}}
     ]},options:topt});
   },50);
@@ -2068,7 +2114,8 @@ function dailySection(D){
 // ── MONTH TABS ──
 function monthTabs(active,view){
   const div=document.createElement('div');div.className='month-tabs';
-  SHEETS.forEach((s,i)=>{
+  periodInfo().list.forEach(s=>{
+    const i=SHEETS.indexOf(s);
     const has=_data[s].mtd.total_act>0;
     const btn=document.createElement('div');
     btn.className='mtab'+(s===active?' active':'')+(!has?' no-data':'');
@@ -2145,7 +2192,9 @@ function dailyFull(D,key){
 function monthlyFull(){
   const div=document.createElement('div');div.className='fade';
   const lbl=getRevLabel();
-  const rows=SHEETS.map((s,i)=>{
+  const per=periodInfo();
+  const rows=per.list.map(s=>{
+    const i=SHEETS.indexOf(s);
     const D=_data[s],a=getRev(D.mtd.total_act),b=getRev(D.mtd.total_bud),has=a>0;
     const p=pct(a,b);
     return`<tr style="${!has?'opacity:.35':''}">
@@ -2160,12 +2209,12 @@ function monthlyFull(){
       <td class="r" style="color:var(--teal)">${has?D.mtd.sold_act:'—'}</td>
     </tr>`;
   }).join('');
-  const tA=SHEETS.reduce((s,k)=>s+getRev(_data[k].mtd.total_act),0);
-  const tB=SHEETS.reduce((s,k)=>s+getRev(_data[k].mtd.total_bud),0);
-  const tS=SHEETS.reduce((s,k)=>s+_data[k].mtd.sold_act,0);
+  const tA=per.list.reduce((s,k)=>s+getRev(_data[k].mtd.total_act),0);
+  const tB=per.list.reduce((s,k)=>s+getRev(_data[k].mtd.total_bud),0);
+  const tS=per.list.reduce((s,k)=>s+_data[k].mtd.sold_act,0);
   div.innerHTML=`
     <div class="sec-hdr"><div class="sec-title">◆ Monthly Revenue 2026</div>
-      <div class="sec-sub">Mode: ${lbl}</div></div>
+      <div class="sec-sub">Mode: ${lbl} · Periode ${per.label}</div></div>
     <div class="tbl-wrap">
       <table class="rev-tbl">
         <thead><tr>
@@ -2175,7 +2224,7 @@ function monthlyFull(){
         </tr></thead>
         <tbody>${rows}</tbody>
         <tfoot><tr class="total-row">
-          <td>TOTAL</td><td colspan="2"></td>
+          <td>${per.isFull?'TOTAL':`TOTAL ${per.short}`}</td><td colspan="2"></td>
           <td class="r mono">${fmtRp(tA)}</td>
           <td class="r mono">${fmtRp(tB)}</td>
           <td class="r"><span class="ach ${achCls(pct(tA,tB))}">${pct(tA,tB).toFixed(2)}%</span></td>
@@ -2189,7 +2238,30 @@ function monthlyFull(){
 
 // ── YTD FULL ──
 function ytdFull(){
-  const LAT=latest(),YTD=_data[LAT].ytd;
+  const LAT=latest();
+  const per=periodInfo();
+  const full=per.isFull;
+  // Rentang penuh: pakai YTD Excel bulan terakhir (perilaku lama).
+  // Rentang sebagian: jumlahkan MTD bulan-bulan dalam rentang.
+  const YTD=full?_data[LAT].ytd:(()=>{
+    const agg={total_act:0,total_bud:0,room_rev_act:0,banquet_act:0,restaurant_act:0,breakfast_act:0,roomsvc_act:0,coffee_act:0,laundry_act:0,other_act:0,sold_act:0,sold_bud:0,occ_act:0,occ_bud:0};
+    let sellA=0,sellB=0;
+    per.list.forEach(s=>{
+      const m=_data[s].mtd;
+      agg.total_act+=m.total_act;agg.total_bud+=m.total_bud;
+      agg.room_rev_act+=m.room_rev_act;agg.banquet_act+=m.banquet_act;
+      agg.restaurant_act+=m.restaurant_act;agg.breakfast_act+=m.breakfast_act;
+      agg.roomsvc_act+=m.roomsvc_act;agg.coffee_act+=m.coffee_act;
+      agg.laundry_act+=m.laundry_act;agg.other_act+=m.other_act;
+      agg.sold_act+=m.sold_act;agg.sold_bud+=m.sold_bud;
+      if(m.occ_act>0)sellA+=m.sold_act/m.occ_act;
+      if(m.occ_bud>0)sellB+=m.sold_bud/m.occ_bud;
+    });
+    agg.occ_act=sellA>0?agg.sold_act/sellA:0;
+    agg.occ_bud=sellB>0?agg.sold_bud/sellB:0;
+    return agg;
+  })();
+  const pfx=full?'YTD':'Periode';
   const lbl=getRevLabel();
   const div=document.createElement('div');div.className='fade';
   const items=[
@@ -2213,29 +2285,31 @@ function ytdFull(){
     </tr>`;
   }).join('');
   let cum=0;
-  const cumData=SHEETS.map(s=>{cum+=getRev(_data[s].mtd.total_act);return cum/1e9;});
+  const cumSheets=full?SHEETS:per.list;
+  const cumLabels=cumSheets.map(s=>MSHORT[SHEETS.indexOf(s)]);
+  const cumData=cumSheets.map(s=>{cum+=getRev(_data[s].mtd.total_act);return cum/1e9;});
   div.innerHTML=`
-    <div class="sec-hdr"><div class="sec-title">◆ Year-to-Date Revenue</div>
-      <div class="sec-sub">s/d ${_data[LAT].month} 2026</div></div>
+    <div class="sec-hdr"><div class="sec-title">◆ ${full?'Year-to-Date Revenue':`Revenue Periode ${per.label}`}</div>
+      <div class="sec-sub">${full?`s/d ${_data[LAT].month} 2026`:`Periode ${per.label} 2026`}</div></div>
     <div class="kpi-grid" style="margin-bottom:16px;">
-      <div class="kpi-card gold"><div class="kpi-lbl">YTD Total Revenue</div>
+      <div class="kpi-card gold"><div class="kpi-lbl">${pfx} Total Revenue</div>
         <div class="kpi-val sm">${fmtRp(tot)}</div><div class="kpi-sub">${fmtFull(tot)}</div></div>
       <div class="kpi-card ${a>=100?'green':'amber'}"><div class="kpi-lbl">Achievement vs Budget</div>
         <div class="kpi-val">${a}%</div><div class="kpi-sub">Budget: ${fmtRp(bud)}</div></div>
-      <div class="kpi-card blue"><div class="kpi-lbl">YTD Occupancy</div>
+      <div class="kpi-card blue"><div class="kpi-lbl">${pfx} Occupancy</div>
         <div class="kpi-val">${oc(YTD.occ_act)}</div><div class="kpi-sub">Budget: ${oc(YTD.occ_bud)}</div></div>
-      <div class="kpi-card teal"><div class="kpi-lbl">YTD Rooms Sold</div>
+      <div class="kpi-card teal"><div class="kpi-lbl">${pfx} Rooms Sold</div>
         <div class="kpi-val">${YTD.sold_act}</div><div class="kpi-sub">Room nights</div></div>
     </div>
     <div class="chart-row">
-      <div class="chart-card"><div class="chart-title">YTD Cumulative Revenue (Miliar Rp)</div>
+      <div class="chart-card"><div class="chart-title">${pfx} Cumulative Revenue (Miliar Rp)</div>
         <div class="canvas-wrap" style="height:240px;"><canvas id="ch-ytd"></canvas></div></div>
-      <div class="chart-card"><div class="chart-title">Breakdown YTD per Segment</div>
+      <div class="chart-card"><div class="chart-title">Breakdown ${pfx} per Segment</div>
         <div class="tbl-wrap" style="border:none;">
           <table class="rev-tbl"><thead><tr>
             <th>Segment</th><th class="r">Revenue</th><th class="r">Full Amount</th><th class="r">Share</th>
           </tr></thead><tbody>${trows}</tbody>
-          <tfoot><tr class="total-row"><td>TOTAL YTD</td>
+          <tfoot><tr class="total-row"><td>${full?'TOTAL YTD':`TOTAL ${per.short}`}</td>
             <td class="r mono">${fmtRp(tot)}</td>
             <td class="r mono">${fmtFull(tot)}</td>
             <td class="r">100%</td>
@@ -2245,7 +2319,7 @@ function ytdFull(){
     </div>`;
   setTimeout(()=>{
     const ctx=document.getElementById('ch-ytd');if(!ctx)return;
-    _charts['ch-ytd']=new Chart(ctx,{type:'line',data:{labels:MSHORT,datasets:[{
+    _charts['ch-ytd']=new Chart(ctx,{type:'line',data:{labels:cumLabels,datasets:[{
       label:'Cumulative Revenue',data:cumData,borderColor:'#c9a84c',backgroundColor:'rgba(201,168,76,.08)',
       borderWidth:2.5,pointRadius:4,pointBackgroundColor:'#c9a84c',fill:true,tension:0.4
     }]},options:{responsive:true,maintainAspectRatio:false,
@@ -2378,8 +2452,6 @@ function dailyRekap(){
 // ── MARKET SEGMENT PIVOT ──
 let _segSortBy='total'; // 'total' | 'name' | 'group'
 let _segFilter='all';   // 'all' | 'ota' | 'direct' | 'corp' | 'other'
-let _segFrom=null;      // filter From Month (key SHEETS, null = bulan data pertama)
-let _segTo=null;        // filter To Month (key SHEETS, null = bulan data terakhir)
 
 function segmentPivot(){
   const div=document.createElement('div');div.className='fade';
@@ -2387,12 +2459,12 @@ function segmentPivot(){
   // Kumpulkan semua nama segmen unik dari semua bulan yang ada data
   const activeSheets=SHEETS.filter(s=>_data[s].mtd.total_act>0||(_data[s].segments&&_data[s].segments.length>0));
 
-  // ── Filter From Month to Month ──
+  // ── Filter From Month to Month (global, sama dengan topbar) ──
+  const per=periodInfo();
   const dataSheets=SHEETS.filter(s=>_data[s].segments&&_data[s].segments.length>0);
-  const fromKey=(_segFrom&&dataSheets.includes(_segFrom))?_segFrom:dataSheets[0];
-  const toKey=(_segTo&&dataSheets.includes(_segTo))?_segTo:dataSheets[dataSheets.length-1];
+  const rangeSheets=dataSheets.filter(s=>per.list.includes(s));
+  const fromKey=rangeSheets[0]||per.fromKey,toKey=rangeSheets[rangeSheets.length-1]||per.toKey;
   const fromIdx=SHEETS.indexOf(fromKey),toIdx=SHEETS.indexOf(toKey);
-  const rangeSheets=dataSheets.filter(s=>{const i=SHEETS.indexOf(s);return i>=fromIdx&&i<=toIdx;});
   const isFullRange=rangeSheets.length===dataSheets.length;
   const rangeLabel=isFullRange?'TOTAL YTD':`TOTAL ${MSHORT[fromIdx]}–${MSHORT[toIdx]}`;
 
@@ -2530,9 +2602,9 @@ function segmentPivot(){
 
 function setSegFilter(f){_segFilter=f;render();}
 function setSegSort(s){_segSortBy=s;render();}
-function setSegFrom(v){_segFrom=v;if(_segTo&&SHEETS.indexOf(v)>SHEETS.indexOf(_segTo))_segTo=v;render();}
-function setSegTo(v){_segTo=v;if(_segFrom&&SHEETS.indexOf(v)<SHEETS.indexOf(_segFrom))_segFrom=v;render();}
-function resetSegRange(){_segFrom=null;_segTo=null;render();}
+function setSegFrom(v){setPeriodFrom(v);}
+function setSegTo(v){setPeriodTo(v);}
+function resetSegRange(){resetPeriod();}
 
 // ══════════════════════════════════════════════════════════════════
 // PRESENTATION SLIDE ENGINE — LAZY RENDER (FIX: chart tidak muncul)
@@ -3891,6 +3963,7 @@ async function idbSavePrefs(){
       revMode:_revMode,
       selMonth:document.getElementById('sel-month')?.value||'ALL',
       selView:document.getElementById('sel-view')?.value||'overview',
+      perFrom:_perFrom,perTo:_perTo,
       estMethod:_estMethod||'blend',
       estFctMode:_estFctMode||'gross',
     });
@@ -3908,6 +3981,8 @@ async function idbTryLoad(){
       if(prefs.revMode) _revMode=prefs.revMode;
       if(prefs.estMethod) _estMethod=prefs.estMethod;
       if(prefs.estFctMode) _estFctMode=prefs.estFctMode;
+      if(prefs.perFrom&&SHEETS.includes(prefs.perFrom)) _perFrom=prefs.perFrom;
+      if(prefs.perTo&&SHEETS.includes(prefs.perTo)) _perTo=prefs.perTo;
     }
     const saved=await idbLoad('excel');
     if(saved&&saved.buf&&saved.name){
