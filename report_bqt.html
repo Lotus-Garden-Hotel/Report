@@ -624,6 +624,10 @@ body.light-mode .hm-cell.lv5     { background:rgba(140,100,20,1);   color:#fff; 
         <button id="btn-nett"  onclick="setRevenueMode('nett')"  style="padding:5px 12px;border-radius:6px;font-size:11px;font-weight:700;border:none;cursor:pointer;background:var(--gold);color:#000;transition:all .2s;">Nett</button>
         <button id="btn-gross" onclick="setRevenueMode('gross')" style="padding:5px 12px;border-radius:6px;font-size:11px;font-weight:700;border:none;cursor:pointer;background:transparent;color:var(--muted);transition:all .2s;">Gross</button>
       </div>
+      <select class="ctrl-select" id="sel-year" onchange="onYearChange()" title="Tahun report">
+        <option value="2026">2026</option>
+        <option value="2027">2027</option>
+      </select>
       <select class="ctrl-select" id="sel-month" onchange="onFilterChange()">
         <option value="ALL">Semua Bulan</option>
         <option value="JANUARI">Januari</option>
@@ -717,6 +721,45 @@ let _idToken   = '';
 let _reportData = null;   // { JANUARI:{events,revenue,pax,count,...}, ... }
 let _budgetData = null;   // [{ bulan, targetRevenue, targetEvents, targetPax }, ...]
 let _selMonth  = 'ALL';
+// [MULTI-YEAR 2026-12-05] Tahun report: ?year= di URL (dikirim tombol Report
+// Banquet di Live Entry) → pilihan terakhir → tahun berjalan.
+let _selYear = (() => {
+  try {
+    const y = new URLSearchParams(window.location.search).get('year');
+    if (y && /^\d{4}$/.test(y)) return parseInt(y, 10);
+    const saved = parseInt(localStorage.getItem('lg_report_year') || '', 10);
+    if (saved >= 2024 && saved <= 2030) return saved;
+  } catch(_) {}
+  return new Date().getFullYear();
+})();
+// Samakan dropdown tahun & bulan dengan state awal (termasuk ?month= dari Live Entry)
+(function _initYearMonthControls() {
+  try {
+    const ySel = document.getElementById('sel-year');
+    if (ySel) {
+      if (![...ySel.options].some(o => o.value === String(_selYear))) {
+        const opt = document.createElement('option');
+        opt.value = String(_selYear); opt.textContent = String(_selYear);
+        ySel.appendChild(opt);
+      }
+      ySel.value = String(_selYear);
+    }
+    const mParam = new URLSearchParams(window.location.search).get('month');
+    if (mParam) {
+      const mSel = document.getElementById('sel-month');
+      const want = mParam.toUpperCase().trim();
+      if (mSel && [...mSel.options].some(o => o.value === want)) {
+        mSel.value = want;
+        _selMonth  = want;
+      }
+    }
+  } catch(_) {}
+})();
+function onYearChange() {
+  _selYear = parseInt(document.getElementById('sel-year').value, 10) || _selYear;
+  try { localStorage.setItem('lg_report_year', String(_selYear)); } catch(_) {}
+  loadAll();
+}
 let _revenueMode = 'nett'; // 'nett' atau 'gross'
 let _onhandMode  = false;  // true = tampilkan hanya CONFIRM & TENTATIVE
 const VAT = 1.21; // PPN 11% → sebenarnya 1.11, tapi pakai 1.21 sesuai request
@@ -920,7 +963,7 @@ async function loadAll() {
   // [FIX-SPEED 2026-12-05] Stale-while-revalidate: tampilkan report terakhir
   // dari cache lokal (per akun, maks 24 jam) seketika, lalu segarkan dari
   // server di latar. Token diambil tanpa force-refresh (fallback bila gagal).
-  const _cKey = 'lg_report_v1_' + ((_auth.currentUser && _auth.currentUser.uid) || '');
+  const _cKey = 'lg_report_v1_' + ((_auth.currentUser && _auth.currentUser.uid) || '') + '_' + _selYear;
   let _fromCache = false;
   try {
     const _raw = localStorage.getItem(_cKey);
@@ -940,8 +983,8 @@ async function loadAll() {
     try { _idToken = await _auth.currentUser.getIdToken(false); }
     catch(_) { _idToken = await _auth.currentUser.getIdToken(true); }
     const [repRes, budRes] = await Promise.all([
-      gas({ action:'READ_REPORT' }),
-      gas({ action:'READ_BUDGET' })
+      gas({ action:'READ_REPORT', year: _selYear }),
+      gas({ action:'READ_BUDGET', year: _selYear })
     ]);
     if (!repRes.ok) { if (!_fromCache) alert('Error: ' + repRes.msg); hideLoading(); return; }
     _reportData = repRes.report;
@@ -1071,7 +1114,7 @@ function renderKPI() {
   sec.innerHTML = `
     <div class="section-hdr">
       <div class="section-title">◆ KPI Summary</div>
-      <div class="section-sub">${_selMonth === 'ALL' ? 'Semua Bulan 2026' : _selMonth + ' 2026'}</div>
+      <div class="section-sub">${_selMonth === 'ALL' ? 'Semua Bulan ' + _selYear : _selMonth + ' ' + _selYear}</div>
     </div>
     <div class="kpi-grid fade-up">
       <div class="kpi-card gold">
@@ -1255,7 +1298,7 @@ function renderOnHand() {
   sec.innerHTML = `
     <div class="section-hdr" style="margin-top:28px;">
       <div class="section-title">◆ On-Hand vs Budget</div>
-      <div class="section-sub">${curMonth} 2026</div>
+      <div class="section-sub">${curMonth} ${_selYear}</div>
     </div>
     <div class="chart-row fade-up">
       <div class="chart-card">
@@ -1405,11 +1448,11 @@ function renderPerformanceChart() {
   sec.innerHTML = `
     <div class="section-hdr" style="margin-top:28px;">
       <div class="section-title">◆ Performance vs Budget</div>
-      <div class="section-sub">Revenue Bulanan 2026</div>
+      <div class="section-sub">Revenue Bulanan ${_selYear}</div>
     </div>
     <div class="chart-card full fade-up">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-        <div class="chart-title">Revenue Actual vs Budget — 2026</div>
+        <div class="chart-title">Revenue Actual vs Budget — ${_selYear}</div>
         <div style="display:flex;gap:12px;font-size:9px;color:var(--muted);">
           <span style="display:flex;align-items:center;gap:4px;"><span style="width:10px;height:10px;background:var(--gold);border-radius:2px;display:inline-block;"></span>Actual</span>
           <span style="display:flex;align-items:center;gap:4px;"><span style="width:10px;height:10px;background:rgba(201,168,76,.2);border:1px solid rgba(201,168,76,.3);border-radius:2px;display:inline-block;"></span>Budget</span>
@@ -1570,7 +1613,7 @@ function renderSalesLeaderboard() {
   // ── Label judul sesuai filter ──
   const monthLabel = _selMonth === 'ALL'
     ? 'Semua Bulan'
-    : _selMonth.charAt(0) + _selMonth.slice(1).toLowerCase() + ' 2026';
+    : _selMonth.charAt(0) + _selMonth.slice(1).toLowerCase() + ' ' + _selYear;
 
   const rows = sorted.map(([name, d], i) => {
     const splitKey  = name.toUpperCase();
@@ -1898,8 +1941,9 @@ let _trendChartInst = null;
 
 function renderOccupancySection() {
   const VENUES = ['Ball Room','VIP Room','Teratai Room','Fox Steak House'];
-  // Days per month 2026
-  const DAYS_IN_MONTH = [31,28,31,30,31,30,31,31,30,31,30,31];
+  // Days per month — Februari mengikuti tahun terpilih (kabisat)
+  const _febDays = ((_selYear % 4 === 0 && _selYear % 100 !== 0) || _selYear % 400 === 0) ? 29 : 28;
+  const DAYS_IN_MONTH = [31,_febDays,31,30,31,30,31,31,30,31,30,31];
   // Max slot per venue per hari = 2 (slot 1 + OVERFLOW)
   const SLOTS_PER_DAY = 2;
 
@@ -1927,7 +1971,7 @@ function renderOccupancySection() {
       <div class="section-sub">Line Chart + Occupancy Rate per Venue</div>
     </div>
     <div class="chart-card full fade-up" style="margin-bottom:12px;">
-      <div class="chart-title">Revenue Trend 2026 — Actual vs Budget</div>
+      <div class="chart-title">Revenue Trend ${_selYear} — Actual vs Budget</div>
       <div class="canvas-wrap" style="height:200px;">
         <canvas id="chart-trend"></canvas>
       </div>
@@ -2118,7 +2162,7 @@ async function saveBudget() {
       notes:         ''
     }));
     _idToken = await _auth.currentUser.getIdToken(true);
-    const res = await gas({ action:'SAVE_BUDGET', budgetJson: JSON.stringify(rows) });
+    const res = await gas({ action:'SAVE_BUDGET', year: _selYear, budgetJson: JSON.stringify(rows) });
     if (res.ok) {
       st.style.color = 'var(--done)';
       st.textContent = '✦ Budget disimpan. Klik Refresh untuk update chart.';
@@ -2182,7 +2226,7 @@ function openBkModal(eventObj) {
   // Fetch detail via GAS CHECK action
   const mm  = MONTH_NUM[eventObj.bulan] || '01';
   const dd  = String(eventObj.day || 1).padStart(2, '0');
-  const dateStr = `2026-${mm}-${dd}`;
+  const dateStr = `${_selYear}-${mm}-${dd}`;
 
   _fetchBkDetail(eventObj, dateStr, fetchId, window._bkAbortCtrl.signal);
 }
@@ -2243,7 +2287,7 @@ async function _fetchBkDetail(ev, dateStr, fetchId, signal) {
   body.innerHTML = `
     <div class="bk-status-row">
       <span class="bk-status-badge ${d.status}">${d.status}</span>
-      <span class="bk-date-chip">📅 ${ev.bulan} ${ev.day}, 2026</span>
+      <span class="bk-date-chip">📅 ${ev.bulan} ${ev.day}, ${_selYear}</span>
       ${ovfBadge}
     </div>
 
@@ -2577,7 +2621,7 @@ function exportBanquetJSON(){
   // Ikuti filter bulan yang aktif di topbar
   const selMonth = document.getElementById('sel-month')?.value || 'ALL';
   const isFiltered = selMonth && selMonth !== 'ALL';
-  const filterLabel = isFiltered ? selMonth : 'SEMUA BULAN';
+  const filterLabel = (isFiltered ? selMonth : 'SEMUA BULAN') + ' ' + _selYear;
 
   const monthMap={
     'JANUARI':'JAN','FEBRUARI':'FEB','MARET':'MAR','APRIL':'APR',
