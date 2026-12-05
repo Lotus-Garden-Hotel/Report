@@ -828,6 +828,10 @@ function _reportFastPath(user, gate, errEl) {
           try { localStorage.removeItem('lg_access_v1'); } catch(_) {}
           _auth.signOut();
           location.reload();
+        } else if (res && res.ok && res.allowed) {
+          // Validasi latar berhasil — segarkan cache (ts + role terbaru) supaya
+          // jalur cepat tetap segar selama report rutin dibuka.
+          try { localStorage.setItem('lg_access_v1', JSON.stringify({ uid: user.uid, email: user.email || '', role: res.role || c.role, perms: res.perms || c.perms || null, ts: Date.now() })); } catch(_) {}
         }
       } catch(_) { /* jaringan gagal: sesi dari cache dibiarkan */ }
     }).catch(() => {});
@@ -895,6 +899,14 @@ _auth.onAuthStateChanged(async user => {
     // Semua kondisi lain (GAS OK, GAS timeout, error lain) — izinkan masuk
     _authVerified = true;
     window._userRole = (res && res.role) ? res.role : 'MANAGER';
+    // [FIX-SPEED 2026-12-05] Report menulis cache aksesnya sendiri (bentuk sama
+    // seperti entry). Sebelumnya cache hanya ditulis entry.html, jadi di dalam
+    // WebView aplikasi LGH Link (entry tidak pernah dibuka di sana) jalur cepat
+    // tidak pernah aktif dan gate login selalu tampil penuh dulu walau sudah
+    // login. Hanya ditulis bila GAS memverifikasi akses (res.ok && allowed).
+    if (res && res.ok && res.allowed) {
+      try { localStorage.setItem('lg_access_v1', JSON.stringify({ uid: user.uid, email: user.email || '', role: window._userRole, perms: res.perms || null, ts: Date.now() })); } catch(_) {}
+    }
     gate.classList.add('hide');
     document.getElementById('app').classList.add('show');
     document.getElementById('topbar-user').textContent = user.email || '';
