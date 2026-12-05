@@ -6,8 +6,8 @@
 <title>Banquet Report — Lotus Garden by WH</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;600;700&family=DM+Sans:wght@300;400;500;600;700&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
-<script src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<!-- [FIX-SPEED 2026-12-05] SheetJS (~950KB) tidak lagi dimuat di awal. Di-lazy-load saat Export Excel pertama kali — lihat _ensureXLSX(). -->
 <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
 <style>
@@ -134,8 +134,9 @@ body {
   position:sticky; top:0; z-index:100;
   background:rgba(10,10,12,.92); backdrop-filter:blur(12px);
   border-bottom:1px solid var(--border);
-  padding:0 20px; height:54px;
+  padding:6px 20px; min-height:54px; height:auto;
   display:flex; align-items:center; justify-content:space-between; gap:12px;
+  flex-wrap:wrap; row-gap:8px;
 }
 .topbar-brand {
   font-family:'Cormorant Garamond',serif; font-size:16px; font-weight:700;
@@ -143,6 +144,17 @@ body {
 }
 .topbar-brand span { font-size:10px; color:var(--muted); font-family:'DM Sans',sans-serif; margin-left:8px; letter-spacing:.1em; text-transform:uppercase; }
 .topbar-controls { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+/* [FIX-UX 2026-12-05] Layar kecil: kontrol pindah ke baris sendiri di dalam topbar
+   (sebelumnya topbar terkunci 54px sehingga tombol membungkus keluar dan
+   menutupi kartu KPI), target sentuh diperbesar. */
+@media (max-width:760px){
+  .topbar{ padding:8px 12px; }
+  .topbar-controls{ order:3; flex:1 1 100%; }
+  .ctrl-btn,.ctrl-select{ padding:9px 12px; font-size:12px; }
+  .btn-theme{ padding:9px 12px; }
+  .topbar-user{ max-width:38vw; overflow:hidden; text-overflow:ellipsis; }
+  .main{ padding:14px 12px; }
+}
 .ctrl-select {
   background:var(--card); border:1px solid var(--border2); color:var(--text);
   border-radius:8px; padding:6px 10px; font-size:11px; font-family:'DM Sans',sans-serif;
@@ -741,6 +753,45 @@ let _sessionRestoreTimeout = setTimeout(() => {
 let _authVerified = false;
 let _authInFlight = false;
 
+// [FIX-SPEED 2026-12-05] Jalur cepat dari cache akses Live Entry (lg_access_v1,
+// satu origin lotus-garden-hotel.github.io): bila cache segar + uid cocok +
+// role bukan STAFF (Report memang memblokir STAFF), report langsung dibuka
+// tanpa menunggu CHECK_ACCESS — yang tetap berjalan di latar dan mencabut
+// akses bila server menolak. Cache hanya ditulis oleh entry.html.
+function _reportFastPath(user, gate, errEl) {
+  try {
+    const c = JSON.parse(localStorage.getItem('lg_access_v1') || 'null');
+    if (!c || c.uid !== user.uid || !c.ts || (Date.now() - c.ts) > 12*60*60*1000) return false;
+    if (!c.role || c.role === 'STAFF') return false;
+    _authVerified = true;
+    window._userRole = c.role;
+    gate.classList.add('hide');
+    document.getElementById('app').classList.add('show');
+    document.getElementById('topbar-user').textContent = user.email || '';
+    errEl.textContent = '';
+    applyStoredTheme();
+    loadAll();
+    user.getIdToken(true).then(async tok => {
+      _idToken = tok;
+      try {
+        const ctrl  = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 10000);
+        const url   = GAS_URL + '?' + new URLSearchParams({ action:'CHECK_ACCESS', idToken: tok, from:'report' });
+        const resp  = await fetch(url, { redirect:'follow', signal: ctrl.signal });
+        clearTimeout(timer);
+        const res = await resp.json();
+        if (res && ((!res.ok && res.msg && res.msg.includes('tidak terdaftar')) ||
+                    (res.ok && res.allowed && res.role === 'STAFF'))) {
+          try { localStorage.removeItem('lg_access_v1'); } catch(_) {}
+          _auth.signOut();
+          location.reload();
+        }
+      } catch(_) { /* jaringan gagal: sesi dari cache dibiarkan */ }
+    }).catch(() => {});
+    return true;
+  } catch(_) { return false; }
+}
+
 _auth.onAuthStateChanged(async user => {
   const gate   = document.getElementById('login-gate');
   const errEl  = document.getElementById('login-err');
@@ -757,6 +808,9 @@ _auth.onAuthStateChanged(async user => {
   if (_authVerified) return;
   if (_authInFlight) return;
   _authInFlight = true;
+
+  // [FIX-SPEED] Jalur cepat cache akses — CHECK_ACCESS divalidasi di latar
+  if (_reportFastPath(user, gate, errEl)) { _authInFlight = false; return; }
 
   try {
     const idToken = await user.getIdToken(true);
@@ -863,21 +917,46 @@ async function gas(params) {
 }
 
 async function loadAll() {
-  showLoading('Memuat report data...');
+  // [FIX-SPEED 2026-12-05] Stale-while-revalidate: tampilkan report terakhir
+  // dari cache lokal (per akun, maks 24 jam) seketika, lalu segarkan dari
+  // server di latar. Token diambil tanpa force-refresh (fallback bila gagal).
+  const _cKey = 'lg_report_v1_' + ((_auth.currentUser && _auth.currentUser.uid) || '');
+  let _fromCache = false;
   try {
-    _idToken = await _auth.currentUser.getIdToken(true);
+    const _raw = localStorage.getItem(_cKey);
+    if (_raw) {
+      const _c = JSON.parse(_raw);
+      if (_c && _c.report && (Date.now() - (_c.ts || 0)) < 24*60*60*1000) {
+        _reportData = _c.report;
+        _budgetData = _c.budget || [];
+        _selMonth   = document.getElementById('sel-month').value;
+        renderAll();
+        _fromCache = true;
+      }
+    }
+  } catch(_) {}
+  if (!_fromCache) showLoading('Memuat report data...');
+  try {
+    try { _idToken = await _auth.currentUser.getIdToken(false); }
+    catch(_) { _idToken = await _auth.currentUser.getIdToken(true); }
     const [repRes, budRes] = await Promise.all([
       gas({ action:'READ_REPORT' }),
       gas({ action:'READ_BUDGET' })
     ]);
-    if (!repRes.ok) { alert('Error: ' + repRes.msg); hideLoading(); return; }
+    if (!repRes.ok) { if (!_fromCache) alert('Error: ' + repRes.msg); hideLoading(); return; }
     _reportData = repRes.report;
     _budgetData = budRes.ok ? budRes.budget : [];
+    try {
+      const _payload = JSON.stringify({ ts: Date.now(), report: _reportData, budget: _budgetData });
+      if (_payload.length < 2500000) localStorage.setItem(_cKey, _payload);
+    } catch(_) {}
     _selMonth = document.getElementById('sel-month').value;
     renderAll();
   } catch(e) {
-    document.getElementById('main-content').innerHTML =
-      `<div style="text-align:center;padding:60px;color:var(--red);">✗ ${e.message}</div>`;
+    if (!_fromCache) {
+      document.getElementById('main-content').innerHTML =
+        `<div style="text-align:center;padding:60px;color:var(--red);">✗ ${e.message}</div>`;
+    }
   } finally { hideLoading(); }
 }
 
@@ -2472,7 +2551,17 @@ function _addSummarySheet(wb) {
 }
 
 // Full export (semua sheet)
-function exportExcel() { exportTableExcel(); }
+// [FIX-SPEED 2026-12-05] SheetJS di-lazy-load hanya saat export pertama kali
+function _ensureXLSX(cb) {
+  if (typeof XLSX !== 'undefined') { cb(); return; }
+  _showToast('⏳ Menyiapkan modul Excel...');
+  const s = document.createElement('script');
+  s.src = 'https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js';
+  s.onload  = () => cb();
+  s.onerror = () => _showToast('⚠ Gagal memuat modul Excel. Periksa koneksi internet.');
+  document.head.appendChild(s);
+}
+function exportExcel() { _ensureXLSX(() => exportTableExcel()); }
 
 
 
